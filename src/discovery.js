@@ -78,6 +78,23 @@ function extractUpstreamPort(block) {
   return m ? Number(m[1]) : null;
 }
 
+function extractListenInfo(block) {
+  // Check explicit loopback HTTP listens (e.g. `listen 127.0.0.1:18778;` or `.onion` vhosts)
+  const localHttp = /listen\s+127\.0\.0\.1:(\d+)(?!\s+ssl)\b/i.exec(block);
+  if (localHttp) {
+    return { listenPort: Number(localHttp[1]), listenSsl: false };
+  }
+  const tls = /listen\s+(?:\[::\]:|127\.0\.0\.1:)?(\d+)\s+ssl\b/i.exec(block);
+  if (tls) {
+    return { listenPort: Number(tls[1]), listenSsl: true };
+  }
+  const plain = /listen\s+(?:\[::\]:)?(\d+)\b/i.exec(block);
+  if (plain) {
+    return { listenPort: Number(plain[1]), listenSsl: false };
+  }
+  return { listenPort: 443, listenSsl: true };
+}
+
 function isRedirectOnly(block) {
   // Redirect-only blocks: no proxy_pass, no root/try_files, have a top-level return 30x/404
   if (/proxy_pass\s+/.test(block)) return false;
@@ -108,12 +125,15 @@ async function parseFile(absPath) {
     if (names.length === 0) continue;
     if (isRedirectOnly(block)) continue;
     const port = extractUpstreamPort(block);
+    const { listenPort, listenSsl } = extractListenInfo(block);
     const type = port ? 'proxy' : isStaticBlock(block) ? 'static' : 'unknown';
     const websocket = detectIfWebsocket(block);
     for (const name of names) {
       found.push({
         host: name,
         port,
+        listenPort,
+        listenSsl,
         type,
         websocket,
         sourceFile: path.basename(absPath),
@@ -139,6 +159,13 @@ function consolidate(entries) {
       merged.type = e.type;
     }
     if (!merged.port && e.port) merged.port = e.port;
+    if (e.listenSsl && !merged.listenSsl) {
+      merged.listenPort = e.listenPort;
+      merged.listenSsl = true;
+    } else if (!merged.listenPort && e.listenPort) {
+      merged.listenPort = e.listenPort;
+      merged.listenSsl = e.listenSsl;
+    }
     merged.websocket = merged.websocket || e.websocket;
     byHost.set(e.host, merged);
   }
@@ -191,6 +218,11 @@ export async function buildServiceList(overrides = {}) {
         host: e.host,
         url: m.url || `https://${e.host}`,
         health: m.health || null,
+        healthPath: m.healthPath || '/',
+        expectedStatuses: Array.isArray(m.expectedStatuses) ? m.expectedStatuses : null,
+        probeMode: m.probeMode || 'internal',
+        listenPort: e.listenPort || 443,
+        listenSsl: e.listenSsl !== false,
         stack: m.stack || guessStack(e),
         description: m.description || defaultDescription(e),
         source: 'nginx',

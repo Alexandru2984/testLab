@@ -24,6 +24,7 @@ const HOST = process.env.TESTLAB_HOST || '127.0.0.1';
 const PORT = Number(process.env.TESTLAB_PORT || 3011);
 const CACHE_TTL_MS = 30_000;
 const REFRESH_INTERVAL_MS = 60_000;
+const REFRESH_JITTER_MS = 5_000;
 const REDISCOVER_INTERVAL_MS = 5 * 60_000;
 
 const app = Fastify({
@@ -264,9 +265,16 @@ async function start() {
     // Re-snapshot after we ourselves are listening so the dashboard reflects this port.
     rediscover().catch((e) => app.log.error({ err: e }, 'post-listen rediscover failed'));
     runChecks().catch((e) => app.log.error({ err: e }, 'initial check failed'));
-    setInterval(() => {
-      runChecks().catch((e) => app.log.error({ err: e }, 'scheduled check failed'));
-    }, REFRESH_INTERVAL_MS).unref();
+    const scheduleNextCheck = () => {
+      const jitter = Math.floor((Math.random() * 2 - 1) * REFRESH_JITTER_MS);
+      const delay = Math.max(15_000, REFRESH_INTERVAL_MS + jitter);
+      setTimeout(() => {
+        runChecks()
+          .catch((e) => app.log.error({ err: e }, 'scheduled check failed'))
+          .finally(scheduleNextCheck);
+      }, delay).unref();
+    };
+    scheduleNextCheck();
     setInterval(() => {
       rediscover().catch((e) => app.log.error({ err: e }, 'rediscovery failed'));
     }, REDISCOVER_INTERVAL_MS).unref();
