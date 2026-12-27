@@ -179,3 +179,7 @@ System files installed outside the project (do not commit):
   read-only but readable.
 - Tune `DEFAULT_TIMEOUT_MS` and `SLOW_THRESHOLD_MS` in `src/healthcheck.js`
   if the defaults are too aggressive.
+
+## Production runtime identity
+
+The production service runs as the non-login system user `svc-testlab`. Install `deploy/97-testlab-identity.conf` under `/etc/systemd/system/testlab.service.d/97-runtime-identity.conf` when provisioning the service. Provision /opt/testlab as a root-controlled mount target. Grant read/write access to the existing history state only. Keep the existing application backup identity and ensure its required access to state files is preserved.
