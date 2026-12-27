@@ -20,7 +20,7 @@
     "cube.micutu.com": { "name": "Cube", "stack": "Static", "description": "Cube static demo" },
     "dash.micutu.com": { "name": "Dash", "stack": "Python", "description": "Plotly Dash dashboard" },
     "dead.micutu.com": { "name": "Dead Stack", "stack": "Other", "description": "Legacy / dead-letter app" },
-    "dozzle.micutu.com": { "name": "Dozzle", "stack": "Go", "description": "Docker logs viewer" },
+    "dozzle.micutu.com": { "name": "Dozzle", "stack": "Go", "description": "Docker logs viewer", "expectedStatuses": [200, 302, 401] },
     "elixir.micutu.com": { "name": "Elixir Phoenix", "stack": "Elixir", "description": "Phoenix app" },
     "expenses.micutu.com": { "name": "Expenses", "stack": "Django", "description": "Personal expense tracker" },
     "f.micutu.com": { "name": "Finance", "stack": "Python", "description": "Finance experiments" },
