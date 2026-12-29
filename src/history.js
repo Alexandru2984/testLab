@@ -32,14 +32,20 @@ export function initHistory(dbPath) {
     recentByHost: db.prepare(
       'SELECT status, latency, http_status, checked_at FROM checks WHERE host = ? AND checked_at >= ? ORDER BY checked_at ASC'
     ),
+    // Services are probed at different intervals, and more often while they are down. Each sample therefore counts
+    // for the time until the next one (at most 10 minutes, so a TestLab outage is not credited to anyone).
     summary24h: db.prepare(`
       SELECT
         host,
         COUNT(*) AS total,
-        SUM(CASE WHEN status IN ('online', 'slow') THEN 1 ELSE 0 END) AS ok,
+        SUM(CASE WHEN status IN ('online', 'slow') THEN ms ELSE 0 END) * 1.0 / SUM(ms) AS up,
         AVG(CASE WHEN status != 'offline' THEN latency END) AS avg_latency
-      FROM checks
-      WHERE checked_at >= ?
+      FROM (
+        SELECT host, status, latency,
+          MAX(1, MIN(600000, LEAD(checked_at, 1, :now) OVER (PARTITION BY host ORDER BY checked_at, id) - checked_at)) AS ms
+        FROM checks
+        WHERE checked_at >= :cutoff
+      )
       GROUP BY host
     `),
     sparkByHost: db.prepare(
@@ -57,9 +63,8 @@ export function initHistory(dbPath) {
   }, PRUNE_INTERVAL_MS).unref();
 }
 
-export function recordChecks(results) {
+export function recordChecks(results, now = Date.now()) {
   if (!stmts) return;
-  const now = Date.now();
   const tx = db.prepare('BEGIN');
   const commit = db.prepare('COMMIT');
   const rollback = db.prepare('ROLLBACK');
@@ -84,14 +89,13 @@ export function recordChecks(results) {
 
 export function getSummary24h() {
   if (!stmts) return new Map();
-  const cutoff = Date.now() - 24 * 3600 * 1000;
-  const rows = stmts.summary24h.all(cutoff);
+  const now = Date.now();
+  const rows = stmts.summary24h.all({ now, cutoff: now - 24 * 3600 * 1000 });
   const out = new Map();
   for (const row of rows) {
     out.set(row.host, {
       total: row.total,
-      ok: row.ok,
-      uptimePct: row.total ? Math.round((row.ok / row.total) * 1000) / 10 : null,
+      uptimePct: Math.round(row.up * 1000) / 10,
       avgLatency24h: row.avg_latency != null ? Math.round(row.avg_latency) : null,
     });
   }

@@ -5,6 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { checkAll, summarize } from './healthcheck.js';
 import { buildServiceList } from './discovery.js';
+import { Schedule, tierOf } from './schedule.js';
 import {
   initHistory,
   recordChecks,
@@ -22,9 +23,7 @@ const DB_PATH = path.join(ROOT, 'state', 'history.db');
 
 const HOST = process.env.TESTLAB_HOST || '127.0.0.1';
 const PORT = Number(process.env.TESTLAB_PORT || 3011);
-const CACHE_TTL_MS = 30_000;
-const REFRESH_INTERVAL_MS = 60_000;
-const REFRESH_JITTER_MS = 5_000;
+const SCHEDULE_TICK_MS = 10_000;
 const REDISCOVER_INTERVAL_MS = 5 * 60_000;
 
 const app = Fastify({
@@ -37,9 +36,10 @@ const app = Fastify({
 let services = [];
 let discoveryError = null;
 let lastDiscoveredAt = null;
-let lastResults = [];
+const resultsByUrl = new Map();
+const schedule = new Schedule();
 let lastCheckedAt = null;
-let runningCheck = null;
+let running = null; // { all, done } while probes are in progress
 
 async function loadOverrides() {
   try {
@@ -54,42 +54,43 @@ async function loadOverrides() {
 async function rediscover() {
   const overrides = await loadOverrides();
   const { services: list, discoveryError: err } = await buildServiceList(overrides);
-  services = list;
+  services = list.map((s) => ({ ...s, tier: tierOf(s.host, overrides.tiers) }));
+  schedule.keep(services);
   discoveryError = err;
   lastDiscoveredAt = new Date().toISOString();
   return services;
 }
 
-async function runChecks() {
-  if (runningCheck) return runningCheck;
-  runningCheck = (async () => {
+// Probes the services that are due, or all of them when a person asks for it.
+async function runChecks({ all = false } = {}) {
+  while (running) {
+    const { all: coversAll, done } = running;
+    if (!all) return;
+    await done;
+    if (coversAll) return;
+  }
+  const targets = all ? services : schedule.due(services);
+  if (targets.length === 0) return;
+  const probe = async () => {
     try {
-      const results = await checkAll(services);
-      // Attach host (healthcheck.js doesn't see it) before recording.
-      const byUrl = new Map(services.map((s) => [s.url, s.host]));
-      const enriched = results.map((r) => ({ ...r, host: byUrl.get(r.url) || null }));
-      lastResults = enriched;
+      const results = (await checkAll(targets)).map((r, i) => ({ ...r, host: targets[i].host }));
+      results.forEach((r, i) => {
+        resultsByUrl.set(r.url, r);
+        schedule.record(targets[i], r.status);
+      });
       lastCheckedAt = new Date().toISOString();
       try {
-        recordChecks(enriched);
+        recordChecks(results);
       } catch (err) {
         app.log.warn({ err }, 'history record failed');
       }
-      return enriched;
     } finally {
-      runningCheck = null;
+      running = null;
     }
-  })();
-  return runningCheck;
-}
-
-async function ensureFresh() {
-  if (!lastCheckedAt) {
-    await runChecks();
-    return;
-  }
-  const age = Date.now() - new Date(lastCheckedAt).getTime();
-  if (age > CACHE_TTL_MS) await runChecks();
+  };
+  running = { all, done: null };
+  running.done = probe();
+  await running.done;
 }
 
 // Friendly error handler — never leak stack traces.
@@ -156,10 +157,9 @@ app.get('/api/services', async () => ({
 }));
 
 function mergeResults() {
-  const byUrl = new Map(lastResults.map((r) => [r.url, r]));
   const summary24h = getSummary24h();
   return services.map((s) => {
-    const r = byUrl.get(s.url);
+    const r = resultsByUrl.get(s.url);
     const h = summary24h.get(s.host) || {};
     return {
       name: s.name,
@@ -168,6 +168,7 @@ function mergeResults() {
       stack: s.stack,
       description: s.description,
       type: s.type,
+      tier: s.tier,
       source: s.source,
       upstreamPort: s.upstreamPort,
       upstreamListening: s.upstreamListening,
@@ -184,7 +185,7 @@ function mergeResults() {
 }
 
 app.get('/api/status', async () => {
-  await ensureFresh();
+  if (!lastCheckedAt) await runChecks({ all: true });
   const merged = mergeResults();
   return {
     summary: summarize(merged),
@@ -196,7 +197,7 @@ app.get('/api/status', async () => {
 });
 
 app.post('/api/check', async () => {
-  await runChecks();
+  await runChecks({ all: true });
   const merged = mergeResults();
   return {
     summary: summarize(merged),
@@ -234,7 +235,7 @@ app.get('/api/history/:host', async (req, reply) => {
 
 app.post('/api/rediscover', async () => {
   await rediscover();
-  await runChecks();
+  await runChecks({ all: true });
   const merged = mergeResults();
   return {
     summary: summarize(merged),
@@ -265,16 +266,9 @@ async function start() {
     // Re-snapshot after we ourselves are listening so the dashboard reflects this port.
     rediscover().catch((e) => app.log.error({ err: e }, 'post-listen rediscover failed'));
     runChecks().catch((e) => app.log.error({ err: e }, 'initial check failed'));
-    const scheduleNextCheck = () => {
-      const jitter = Math.floor((Math.random() * 2 - 1) * REFRESH_JITTER_MS);
-      const delay = Math.max(15_000, REFRESH_INTERVAL_MS + jitter);
-      setTimeout(() => {
-        runChecks()
-          .catch((e) => app.log.error({ err: e }, 'scheduled check failed'))
-          .finally(scheduleNextCheck);
-      }, delay).unref();
-    };
-    scheduleNextCheck();
+    setInterval(() => {
+      runChecks().catch((e) => app.log.error({ err: e }, 'scheduled check failed'));
+    }, SCHEDULE_TICK_MS).unref();
     setInterval(() => {
       rediscover().catch((e) => app.log.error({ err: e }, 'rediscovery failed'));
     }, REDISCOVER_INTERVAL_MS).unref();
