@@ -49,7 +49,10 @@ export function initHistory(dbPath) {
       GROUP BY host
     `),
     sparkByHost: db.prepare(
-      'SELECT status, latency, checked_at FROM checks WHERE host = ? AND checked_at >= ? ORDER BY checked_at ASC LIMIT ?'
+      `SELECT * FROM (
+         SELECT status, latency, checked_at FROM checks
+         WHERE host = ? AND checked_at >= ? ORDER BY checked_at DESC LIMIT ?
+       ) ORDER BY checked_at ASC`
     ),
     prune: db.prepare('DELETE FROM checks WHERE checked_at < ?'),
   };
