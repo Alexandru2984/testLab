@@ -6,6 +6,25 @@
     "www.market.micutu.com"
   ],
 
+  "tiers": {
+    "critical": [
+      "micutu.com", "vazute.com", "ai.micutu.com", "docforge.micutu.com", "expenses.micutu.com", "hooks.micutu.com",
+      "magazin.micutu.com", "market.micutu.com", "pdf.micutu.com", "poker.micutu.com", "shop.micutu.com",
+      "task.micutu.com", "video.micutu.com"
+    ],
+    "demo": [
+      "www.vazute.com", "vazute.micutu.com", "asm.micutu.com", "binary.micutu.com", "brainfuck.micutu.com",
+      "c.micutu.com", "clojure.micutu.com", "cobol.micutu.com", "crystal.micutu.com", "cube.micutu.com",
+      "elixir.micutu.com", "forest.micutu.com", "fortran.micutu.com", "haskell.micutu.com", "imageeditor.micutu.com",
+      "julia.micutu.com", "lisp.micutu.com", "lua.micutu.com", "nim.micutu.com", "nuicpp.micutu.com", "odin.micutu.com",
+      "php.micutu.com", "pixelart.micutu.com", "prolog.micutu.com", "r.micutu.com", "racket.micutu.com",
+      "scala.micutu.com", "scanner.micutu.com", "simulation.micutu.com", "spectre.micutu.com", "swift.micutu.com",
+      "tornado.micutu.com", "unison.micutu.com", "vix.micutu.com", "weather.micutu.com",
+      "hgu2gun5cy23bdlwcyihuhvazijrmxhonhqubcdptubdrttjkcaaoeyd.onion",
+      "5jyd4lflkewyc3gm42uxvi2aryh5g2l4ib2pm5uewpff3ld7yfii5iid.onion"
+    ]
+  },
+
   "meta": {
     "ai.micutu.com": { "name": "AI Chat", "stack": "AI", "description": "Open WebUI chat interface" },
     "aichat.micutu.com": { "name": "AI Chat (alt)", "stack": "AI", "description": "Streamlit AI playground" },

@@ -30,9 +30,25 @@ Each discovered service is then enriched from `config/overrides.json`:
 - `extra`: array of fully-manual entries for external services (same shape as
   the old format).
 
-The Fastify backend then probes each public URL every 60 s with a 6 s timeout,
-falling back from `health` to `url` on 404 and using a `HEAD` retry on network
-errors. Auto-rediscovery runs every 5 min in the background — restart the
+- `tiers`: which hosts are `critical` or `demo`. All others are `standard`.
+
+The backend then probes each service with a 6 s timeout and a `HEAD` retry on
+network errors. Sites found in nginx are probed through the local nginx
+(127.0.0.1), so these requests never leave the server; `extra` entries are
+probed at their URL, falling back from `health` to `url` on 404.
+
+| Tier | Interval (±15 %) |
+|---|---|
+| `critical` | 60 s |
+| `standard` | 180 s |
+| `demo` | 300 s |
+
+A service that is down is retried every minute, whatever its tier. "Run checks
+now" probes everything at once. The 24 h uptime is weighted by time, not by the
+number of samples. TestLab sends no alerts: the separate site monitor checks the
+public addresses every 5 minutes and reports incidents.
+
+ Auto-rediscovery runs every 5 min in the background — restart the
 service if you need to pick up nginx changes immediately.
 
 Status classification:
